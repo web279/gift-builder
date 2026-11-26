@@ -1,0 +1,62 @@
+# Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
+
+client_id = "2cc94004a6c750e4094ec356c684249d"
+name = "Gift Builder"
+embedded = true
+# Placeholder until the admin is hosted. `npm run dev` replaces it with the tunnel URL;
+# the storefront block/embed don't use the app server, so they work with this value.
+application_url = "https://example.com"
+
+[access_scopes]
+# read_products ............. resource picker + tag count check in the admin
+# write_metaobjects(+defs) .. builder configuration (app-owned metaobject)
+# read_orders ............... gift box analytics (orders of the last 60 days;
+#                             request read_all_orders for older history)
+# The storefront block uses the tokenless Storefront API, so no unauthenticated scopes.
+scopes = "read_products,write_metaobjects,write_metaobject_definitions,read_orders"
+
+[webhooks]
+api_version = "2026-10"
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/uninstalled"
+  topics = [ "app/uninstalled" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/scopes_update"
+  topics = [ "app/scopes_update" ]
+
+[metaobjects.app.gift_box_builder]
+name = "Gift Builder"
+description = "Step-by-step gift box builder configuration (managed by the Gift Box Builder app)"
+display_name_field = "title"
+
+  [metaobjects.app.gift_box_builder.access]
+  admin = "merchant_read"
+  storefront = "public_read"
+
+[metaobjects.app.gift_box_builder.fields.title]
+name = "Title"
+type = "single_line_text_field"
+required = true
+
+[metaobjects.app.gift_box_builder.fields.status]
+name = "Status"
+type = "single_line_text_field"
+
+  [metaobjects.app.gift_box_builder.fields.status.validations]
+  choices = [ "active", "draft" ]
+
+[metaobjects.app.gift_box_builder.fields.config]
+name = "Configuration (steps, container, texts)"
+type = "json"
+
+[metaobjects.app.gift_box_builder.fields.style]
+name = "Style (colors and sizes)"
+type = "json"
+
+[auth]
+redirect_urls = [ "https://example.com/api/auth" ]
+
+[build]
+automatically_update_urls_on_dev = true

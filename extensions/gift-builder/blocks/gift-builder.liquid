@@ -1,0 +1,87 @@
+{%- comment -%}
+  Gift box builder – storefront block.
+  Configuration is published by the app into app-data metafields:
+    app.metafields.gift_builder.index          -> [{ handle, key }]
+    app.metafields.gift_builder.builder_<key>  -> builder payload (steps, texts, style)
+  Products are loaded in the browser through the tokenless Storefront API, so prices and
+  availability always follow the buyer's market/currency.
+{%- endcomment -%}
+{%- liquid
+  assign gb_handle = block.settings.builder_handle | strip | handleize
+  assign gb_index = app.metafields.gift_builder.index.value
+  if gb_handle == blank and gb_index.size > 0
+    assign gb_handle = gb_index.first.handle
+  endif
+  assign gb_key = 'builder_' | append: gb_handle | replace: '-', '_'
+  assign gb_config = app.metafields.gift_builder[gb_key].value
+  assign gb_language = localization.language.iso_code | upcase | replace: '-', '_'
+-%}
+
+{%- if gb_config == blank -%}
+  {%- if request.design_mode -%}
+    <div class="gb-notice">
+      <strong>Gift box builder:</strong>
+      {% if gb_handle == blank -%}
+        no builder found. Create one in the app and save it.
+      {%- else -%}
+        no builder with handle “{{ gb_handle }}” has been saved yet.
+      {%- endif %}
+    </div>
+  {%- endif -%}
+{%- elsif gb_config.status != 'active' and request.design_mode == false -%}
+  {%- comment -%} Draft builders are only visible inside the theme editor. {%- endcomment -%}
+{%- else -%}
+  {%- if gb_config.status != 'active' -%}
+    <div class="gb-notice">This builder is a <strong>draft</strong>: it is only visible in the theme editor.</div>
+  {%- endif -%}
+  <div
+    class="gb gb--{{ gb_config.behavior.layout | default: 'stack' }}"
+    id="GiftBuilder-{{ block.id }}"
+    data-gift-builder
+    {{ block.shopify_attributes }}
+  >
+    <div class="gb-skeleton" aria-hidden="true">
+      <div class="gb-skeleton__bar"></div>
+      <div class="gb-skeleton__grid">
+        <span></span><span></span><span></span><span></span>
+      </div>
+    </div>
+    <script type="application/json" data-gb-config>{{ gb_config | json }}</script>
+    <script type="application/json" data-gb-context>
+      {
+        "apiVersion": "2026-10",
+        "country": {{ localization.country.iso_code | json }},
+        "language": {{ gb_language | json }},
+        "moneyFormat": {{ shop.money_format | json }},
+        "routes": {
+          "root": {{ routes.root_url | json }},
+          "cart": {{ routes.cart_url | json }},
+          "cartAdd": {{ routes.cart_add_url | json }}
+        },
+        "designMode": {{ request.design_mode | json }}
+      }
+    </script>
+  </div>
+{%- endif -%}
+
+{%- comment -%}
+  Loaded with a deferred script tag instead of the schema "javascript" key: theme check
+  limits schema-loaded app block JS to 10 KB. The script guards against double init.
+{%- endcomment -%}
+<script src="{{ 'gift-builder.js' | asset_url }}" defer="defer"></script>
+
+{% schema %}
+{
+  "name": "Gift box builder",
+  "target": "section",
+  "stylesheet": "gift-builder.css",
+  "settings": [
+    {
+      "type": "text",
+      "id": "builder_handle",
+      "label": "Builder handle",
+      "info": "Copy it from the Gift Box Builder app. Leave empty to use the first active builder."
+    }
+  ]
+}
+{% endschema %}

@@ -1,0 +1,106 @@
+{%- comment -%}
+  Gift box cart display – app embed (Theme settings → App embeds).
+  Shows each gift box as ONE line in the cart page / cart drawer:
+    - hides the nested lines that belong to a gift box (rows with data-parent-key),
+    - lists the box contents under the parent line,
+    - hides the parent quantity selector (removing the parent removes the whole box),
+    - optionally counts each box as one item in the cart bubble.
+  The first paint is handled here in Liquid (no flicker); gift-cart.js keeps it in sync
+  when the theme re-renders the cart after changes.
+{%- endcomment -%}
+{%- liquid
+  assign gb_parent_keys = ''
+  for item in cart.items
+    if item.properties._gift_box != blank and item.parent_relationship == blank
+      assign gb_parent_keys = gb_parent_keys | append: item.key | append: ','
+    endif
+  endfor
+  assign gb_parent_keys = gb_parent_keys | split: ','
+-%}
+
+{%- if gb_parent_keys.size > 0 -%}
+  <style id="gb-cart-initial">
+    {%- for key in gb_parent_keys -%}
+      [data-parent-key="{{ key }}"] { display: none !important; }
+      {%- if block.settings.hide_parent_quantity %}
+        [data-key="{{ key }}"] cart-quantity-selector-component,
+        [data-key="{{ key }}"] .quantity-selector-wrapper,
+        [data-key="{{ key }}"] quantity-selector-component { display: none !important; }
+      {%- endif -%}
+    {%- endfor -%}
+  </style>
+{%- endif -%}
+
+<script type="application/json" id="gb-cart-settings">
+  {
+    "label": {{ block.settings.contents_label | json }},
+    "showPrices": {{ block.settings.show_prices | json }},
+    "showBoxTotal": {{ block.settings.show_box_total | json }},
+    "boxTotalLabel": {{ block.settings.box_total_label | json }},
+    "countBoxAsOne": {{ block.settings.count_box_as_one | json }},
+    "hideParentQuantity": {{ block.settings.hide_parent_quantity | json }},
+    "lineShowsBoxTotal": {{ block.settings.line_shows_box_total | json }},
+    "currency": {{ cart.currency.iso_code | json }},
+    "locale": {{ request.locale.iso_code | json }},
+    "cartUrl": {{ routes.cart_url | json }}
+  }
+</script>
+
+{% schema %}
+{
+  "name": "Gift box cart display",
+  "target": "body",
+  "javascript": "gift-cart.js",
+  "stylesheet": "gift-cart.css",
+  "settings": [
+    {
+      "type": "paragraph",
+      "content": "Shows each gift box as a single cart line with its contents listed below it. Built for Horizon (nested cart lines)."
+    },
+    {
+      "type": "text",
+      "id": "contents_label",
+      "label": "Contents label",
+      "default": "Box contents"
+    },
+    {
+      "type": "checkbox",
+      "id": "show_prices",
+      "label": "Show price of each item",
+      "default": true
+    },
+    {
+      "type": "checkbox",
+      "id": "show_box_total",
+      "label": "Show box total",
+      "default": true
+    },
+    {
+      "type": "text",
+      "id": "box_total_label",
+      "label": "Box total label",
+      "default": "Box total"
+    },
+    {
+      "type": "checkbox",
+      "id": "line_shows_box_total",
+      "label": "Show the box total as the line price",
+      "info": "Otherwise the line shows only the price of the packaging / parent product.",
+      "default": true
+    },
+    {
+      "type": "checkbox",
+      "id": "hide_parent_quantity",
+      "label": "Hide quantity selector on the box",
+      "info": "Recommended: changing the box quantity doesn't change its contents.",
+      "default": true
+    },
+    {
+      "type": "checkbox",
+      "id": "count_box_as_one",
+      "label": "Count each box as 1 item in the cart icon",
+      "default": true
+    }
+  ]
+}
+{% endschema %}

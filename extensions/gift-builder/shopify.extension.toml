@@ -1,0 +1,7 @@
+api_version = "2026-10"
+
+[[extensions]]
+name = "Gift box builder"
+handle = "gift-builder"
+uid = "c3f6a477-fad4-fb85-a908-499e65d11fe327a9ca2e"
+type = "theme"
