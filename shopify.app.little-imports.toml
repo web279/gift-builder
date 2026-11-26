@@ -1,0 +1,61 @@
+# Production app for Little Imports (custom distribution). Admin hosted on Vercel.
+# Switch configs with `npm run config:use` (shopify.app.toml = dev store app).
+
+client_id = "177f75385b62c6abecd2bf87de422b06"
+name = "Gift Builder - Little Imports"
+application_url = "https://gift-builder.vercel.app"
+embedded = true
+
+[access_scopes]
+# read_products ............. resource picker + tag count check in the admin
+# write_metaobjects(+defs) .. builder configuration (app-owned metaobject)
+# read_orders ............... gift box analytics (last 60 days)
+scopes = "read_orders,read_products,write_metaobject_definitions,write_metaobjects"
+
+[webhooks]
+api_version = "2026-10"
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/uninstalled"
+  topics = [ "app/uninstalled" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/scopes_update"
+  topics = [ "app/scopes_update" ]
+
+[metaobjects.app.gift_box_builder]
+name = "Gift Builder"
+description = "Step-by-step gift box builder configuration (managed by the Gift Box Builder app)"
+display_name_field = "title"
+
+  [metaobjects.app.gift_box_builder.access]
+  admin = "merchant_read"
+  storefront = "public_read"
+
+[metaobjects.app.gift_box_builder.fields.title]
+name = "Title"
+type = "single_line_text_field"
+required = true
+
+[metaobjects.app.gift_box_builder.fields.status]
+name = "Status"
+type = "single_line_text_field"
+
+  [metaobjects.app.gift_box_builder.fields.status.validations]
+  choices = [ "active", "draft" ]
+
+[metaobjects.app.gift_box_builder.fields.config]
+name = "Configuration (steps, container, texts)"
+type = "json"
+
+[metaobjects.app.gift_box_builder.fields.style]
+name = "Style (colors and sizes)"
+type = "json"
+
+[auth]
+redirect_urls = [ "https://gift-builder.vercel.app/auth/callback" ]
+
+[build]
+include_config_on_deploy = true
+# Never let `shopify app dev` overwrite the production URLs.
+automatically_update_urls_on_dev = false
