@@ -541,6 +541,16 @@ export default function BuilderEditor() {
           <NumberField label="Columns (desktop)" min={2} max={6} value={st.columnsDesktop} onChange={(v) => setStyle({ columnsDesktop: v })} />
           <NumberField label="Columns (mobile)" min={1} max={3} value={st.columnsMobile} onChange={(v) => setStyle({ columnsMobile: v })} />
           <SelectField
+            label="Product name font"
+            value={st.productTitleFont}
+            details="Fonts always come from the theme"
+            options={[
+              { value: "body", label: "Theme body font" },
+              { value: "heading", label: "Theme heading font" },
+            ]}
+            onChange={(v) => setStyle({ productTitleFont: v as BuilderStyle["productTitleFont"] })}
+          />
+          <SelectField
             label="Image ratio"
             value={st.imageRatio}
             options={[

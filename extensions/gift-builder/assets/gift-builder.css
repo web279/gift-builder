@@ -42,6 +42,24 @@
   max-width: 100%;
 }
 
+/* Typography follows the theme: --gb-font-* are measured from the theme at runtime
+   (gift-builder.js → detectThemeFonts). */
+.gb { font-family: var(--gb-font-body, inherit); }
+.gb .gb-font-heading {
+  font-family: var(--gb-font-heading, inherit);
+  font-weight: var(--gb-font-heading-weight, inherit);
+  font-style: var(--gb-font-heading-style, normal);
+  text-transform: var(--gb-font-heading-transform, none);
+  letter-spacing: var(--gb-font-heading-spacing, normal);
+}
+.gb .gb-font-body {
+  font-family: var(--gb-font-body, inherit);
+  font-weight: var(--gb-font-body-weight, inherit);
+  font-style: var(--gb-font-body-style, normal);
+  text-transform: none;
+  letter-spacing: normal;
+}
+
 .gb *,
 .gb *::before,
 .gb *::after { box-sizing: border-box; }

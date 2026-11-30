@@ -89,6 +89,7 @@
     this.modal = null;
 
     this.stretchWrapper();
+    this.detectThemeFonts();
     this.applyStyle();
     this.renderShell();
     this.bind();
@@ -127,6 +128,37 @@
       wrapper.style.width = "100%";
       wrapper.style.maxWidth = "100%";
     }
+  };
+
+  // Use the theme's own typography: measure a hidden heading placed inside the builder
+  // (so the theme's h1-h6 rules apply, whatever variables or custom fonts it uses) and the
+  // inherited body font, and expose them as CSS variables.
+  GiftBuilder.prototype.detectThemeFonts = function () {
+    var root = this.root;
+    var probe = document.createElement("h2");
+    probe.textContent = "Aa";
+    probe.setAttribute("aria-hidden", "true");
+    probe.style.cssText =
+      "position:absolute;visibility:hidden;pointer-events:none;left:-9999px;top:0;margin:0;";
+    root.appendChild(probe);
+    var h = getComputedStyle(probe);
+    var b = getComputedStyle(root.parentElement || document.body);
+    var vars = {
+      "--gb-font-heading": h.fontFamily,
+      "--gb-font-heading-weight": h.fontWeight,
+      "--gb-font-heading-style": h.fontStyle,
+      "--gb-font-heading-transform": h.textTransform,
+      "--gb-font-heading-spacing": h.letterSpacing,
+      "--gb-font-body": b.fontFamily,
+      "--gb-font-body-weight": b.fontWeight,
+      "--gb-font-body-style": b.fontStyle,
+    };
+    probe.remove();
+    for (var k in vars) if (vars[k]) root.style.setProperty(k, vars[k]);
+  };
+
+  GiftBuilder.prototype.titleFontClass = function () {
+    return (this.config.style || {}).productTitleFont === "heading" ? "gb-font-heading" : "gb-font-body";
   };
 
   GiftBuilder.prototype.applyStyle = function () {
@@ -454,18 +486,18 @@
     var t = this.t;
     this.root.innerHTML =
       '<div class="gb__inner">' +
-      '  <h2 class="gb__heading" data-ref="heading"></h2>' +
+      '  <h2 class="gb__heading gb-font-heading" data-ref="heading"></h2>' +
       '  <ol class="gb-progress" data-ref="progress"></ol>' +
       '  <div class="gb-mhead" data-ref="mhead"></div>' +
       '  <div class="gb-alert" data-ref="alert" role="alert" hidden></div>' +
       '  <div class="gb-body">' +
       '    <section class="gb-panel" aria-label="' + esc(t.boxSummary) + '">' +
       '      <div class="gb-panel__col">' +
-      '        <h3 class="gb-panel__title">' + esc(t.boxContents) + "</h3>" +
+      '        <h3 class="gb-panel__title gb-font-heading">' + esc(t.boxContents) + "</h3>" +
       '        <ul class="gb-contents" data-ref="contents"></ul>' +
       "      </div>" +
       '      <div class="gb-panel__col">' +
-      '        <h3 class="gb-panel__title">' + esc(t.boxSummary) + "</h3>" +
+      '        <h3 class="gb-panel__title gb-font-heading">' + esc(t.boxSummary) + "</h3>" +
       '        <div class="gb-summary" data-ref="summary"></div>' +
       "      </div>" +
       "    </section>" +
@@ -474,7 +506,7 @@
       "</div>" +
       '<div class="gb-backdrop" data-action="close-sheet"></div>' +
       '<div class="gb-sheet" role="dialog" aria-label="' + esc(t.boxSummary) + '">' +
-      '  <p class="gb-sheet__title">' + esc(t.boxContents) + "</p>" +
+      '  <p class="gb-sheet__title gb-font-heading">' + esc(t.boxContents) + "</p>" +
       '  <ul class="gb-contents" data-ref="sheet-contents"></ul>' +
       '  <div class="gb-sheet__total" data-ref="sheet-total"></div>' +
       "</div>" +
@@ -515,7 +547,7 @@
       if (step.max) limits += (limits ? "<br>" : "") + esc(this.t.maxLabel) + ": " + step.max;
     }
     this.refs.mhead.innerHTML =
-      '<p class="gb-mhead__title">' + esc(this.t.heading) + "</p>" +
+      '<p class="gb-mhead__title gb-font-heading">' + esc(this.t.heading) + "</p>" +
       '<p class="gb-mhead__step">' + esc(this.t.stepLabel || "Step") + " " + (idx + 1) + " | " + esc(step.title) + "</p>" +
       (step.subtitle ? '<p class="gb-mhead__sub">' + esc(step.subtitle) + "</p>" : "") +
       (limits ? '<p class="gb-mhead__limits">' + limits + "</p>" : "");
@@ -635,6 +667,7 @@
     var lines = this.lines(step.id);
     var room = this.room(step);
     var money = function (a) { return esc(formatMoney(a, self.ctx.moneyFormat)); };
+    var titleClass = this.titleFontClass();
 
     grid.innerHTML = items
       .map(function (p) {
@@ -684,7 +717,7 @@
           (p.image ? '<img src="' + esc(p.image) + '" alt="' + esc(p.imageAlt) + '" loading="lazy" width="300" height="300">' : "") +
           (onSale ? '<span class="gb-card__badge">' + esc(t.saleBadge || "Sale") + "</span>" : "") +
           "</button>" +
-          '<h3 class="gb-card__title">' + esc(p.title) + "</h3>" +
+          '<h3 class="gb-card__title ' + titleClass + '">' + esc(p.title) + "</h3>" +
           '<div class="gb-card__row"><div class="gb-price">' + priceHtml + "</div>" + qtyHtml + "</div>" +
           button +
           "</article>"
@@ -895,7 +928,7 @@
       '<button type="button" class="gb-modal__close" data-action="close-modal" aria-label="Close">&times;</button>' +
       '<div class="gb-modal__media">' + (image ? '<img src="' + esc(image) + '" alt="' + esc(p.title) + '">' : "") + thumbs + "</div>" +
       "<div>" +
-      '<h2 class="gb-modal__title">' + esc(p.title) + "</h2>" +
+      '<h2 class="gb-modal__title ' + this.titleFontClass() + '">' + esc(p.title) + "</h2>" +
       '<div class="gb-modal__price">' + (variant ? esc(formatMoney(variant.price.amount, self.ctx.moneyFormat)) : "") + "</div>" +
       (m.description ? '<div class="gb-modal__desc">' + m.description + "</div>" : "") +
       optionsHtml + qtyHtml +

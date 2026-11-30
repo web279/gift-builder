@@ -35,3 +35,20 @@ model Session {
   refreshToken        String?
   refreshTokenExpires DateTime?
 }
+
+// One row per bundle combination (set of component variants) turned into a
+// variant of a fixed-price bundle product. Used to reuse variants for repeated
+// selections and to clean up combos that are no longer used.
+model BundleCombo {
+  id              String   @id @default(cuid())
+  shop            String
+  bundleProductId String // gid://shopify/Product/...
+  comboKey        String // hash of the sorted "variantId:qty" list
+  variantId       String // gid://shopify/ProductVariant/...
+  components      String // JSON: [{ "variantId": "...", "quantity": 1 }]
+  createdAt       DateTime @default(now())
+  lastUsedAt      DateTime @default(now())
+
+  @@unique([shop, bundleProductId, comboKey])
+  @@index([shop, lastUsedAt])
+}
