@@ -338,6 +338,34 @@ def _cart():
 """
     edit("assets/theme.css.liquid", css)
 
+# ---------------------------------------------------------------- cards ----
+def _cards():
+    """Bundles are bought from their own page: no quick add / quick view on product cards
+    (they would open the generic product form with the internal "Bundle: Set #..." option)."""
+    guard = (
+        "{indent}# Fixed-price bundles (Gift Builder) are bought from their own page:\n"
+        "{indent}# no quick add / quick view on the card.\n"
+        "{indent}if card_product.metafields.gift_bundle.slots != blank\n"
+        "{indent}  assign disable_quickview = true\n"
+        "{indent}endif\n"
+    )
+
+    def add_guard(s):
+        assert "gift_bundle.slots" not in s
+        m = re.search(r"^( *)assign first_variant = card_product\.selected_or_first_available_variant\n", s, re.M)
+        assert m
+        return s[: m.end()] + guard.format(indent=m.group(1)) + s[m.end():]
+
+    for f in ("snippets/card-product.liquid", "snippets/card-product-list-layout.liquid",
+              "snippets/card-product-shop-the-look.liquid"):
+        edit(f, add_guard)
+
+    def complementary(s):
+        old = '{% unless card_product.has_only_default_variant %}\n        <div x-show="$store.xQuickView.enabled"'
+        assert s.count(old) == 1
+        return s.replace(old, '{% unless card_product.has_only_default_variant or card_product.metafields.gift_bundle.slots != blank %}\n        <div x-show="$store.xQuickView.enabled"')
+    edit("snippets/card-product-complementary.liquid", complementary)
+
 # -------------------------------------------------------------- template ----
 def _template(source="templates/page.build-your-box-2.json", section_key="fixed_bundle_zypLUB"):
     raw = open(source, encoding="utf-8").read()
@@ -353,5 +381,6 @@ if __name__ == "__main__":
     _section()
     _js()
     _cart()
+    _cards()
     _template()
     print("done")
