@@ -10,12 +10,11 @@ application_url = "https://example.com"
 [access_scopes]
 # read_products ............. resource picker + tag count check in the admin
 # write_metaobjects(+defs) .. builder configuration (app-owned metaobject)
-# write_products ............ fixed-price bundles: create combo variants + attach components
-# write_app_proxy ........... required by Shopify for apps with an [app_proxy]
+# write_products ............ fixed-price bundles: generate combo variants + attach components
 # read_orders ............... gift box analytics (orders of the last 60 days;
 #                             request read_all_orders for older history)
 # The storefront block uses the tokenless Storefront API, so no unauthenticated scopes.
-scopes = "read_products,write_products,write_app_proxy,write_metaobjects,write_metaobject_definitions,read_orders"
+scopes = "read_products,write_products,write_metaobjects,write_metaobject_definitions,read_orders"
 
 [webhooks]
 api_version = "2026-10"
@@ -56,14 +55,6 @@ type = "json"
 [metaobjects.app.gift_box_builder.fields.style]
 name = "Style (colors and sizes)"
 type = "json"
-
-# Storefront -> app calls for fixed-price bundles.
-# https://<shop>/apps/gift-builder/* is forwarded (signed) to <url>/*
-# Prefix/subpath must stay identical in every config: the theme calls /apps/gift-builder/bundle.
-[app_proxy]
-url = "https://example.com/proxy"
-prefix = "apps"
-subpath = "gift-builder"
 
 [auth]
 redirect_urls = [ "https://example.com/api/auth" ]

@@ -10,9 +10,8 @@ embedded = true
 # read_products ............. resource picker + tag count check in the admin
 # write_metaobjects(+defs) .. builder configuration (app-owned metaobject)
 # read_orders ............... gift box analytics (last 60 days)
-# write_products: fixed-price bundles (combo variants + components)
-# write_app_proxy: required by Shopify for apps with an [app_proxy]
-scopes = "read_orders,read_products,write_products,write_app_proxy,write_metaobject_definitions,write_metaobjects"
+# write_products: fixed-price bundles (generate combo variants + components)
+scopes = "read_orders,read_products,write_products,write_metaobject_definitions,write_metaobjects"
 
 [webhooks]
 api_version = "2026-10"
@@ -53,14 +52,6 @@ type = "json"
 [metaobjects.app.gift_box_builder.fields.style]
 name = "Style (colors and sizes)"
 type = "json"
-
-# Storefront -> app calls for fixed-price bundles.
-# https://<shop>/apps/gift-builder/* is forwarded (signed) to <url>/*
-# Prefix/subpath must stay identical in every config: the theme calls /apps/gift-builder/bundle.
-[app_proxy]
-url = "https://gift-builder.vercel.app/proxy"
-prefix = "apps"
-subpath = "gift-builder"
 
 [auth]
 redirect_urls = [ "https://gift-builder.vercel.app/auth/callback" ]
