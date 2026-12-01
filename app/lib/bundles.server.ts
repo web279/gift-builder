@@ -583,6 +583,9 @@ function analyze(def: BundleDefinition): { analysis: BundleAnalysis; plan: Plan 
   const toReprice = existing
     .filter((v) => !deleting.has(v.id) && Number(v.price) !== Number(def.price))
     .map((v) => v.id);
+  // The non-purchasable base variant gets the bundle price too, so collection cards and
+  // price ranges show the fixed price instead of "From $0.00".
+  if (base && Number(base.price) !== Number(def.price)) toReprice.push(base.id);
 
   analysis.plan = {
     toCreate: toCreate.length,
