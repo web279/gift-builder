@@ -2,7 +2,7 @@
 // Fixed-price bundle editor: bundle product, price, status and slots (+ quantity per slot).
 // Siblings are read from each slot product's sibling metafield. After saving, the merchant
 // generates the combination variants (batched) and sees the Shopify bundle limits.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   ActionFunctionArgs,
   HeadersFunction,
@@ -38,6 +38,10 @@ type LoaderData = {
   error: string | null;
 };
 
+// Wait between batches while Shopify reports the product as busy (~5 minutes in total).
+const BUSY_WAIT_MS = 5000;
+const BUSY_MAX_RETRIES = 60;
+
 export const loader = async ({ request, params }: LoaderFunctionArgs): Promise<LoaderData> => {
   const { admin } = await authenticate.admin(request);
   const id = params.id || "new";
@@ -55,7 +59,7 @@ type ActionData = {
   errors?: string[];
   productId?: string;
   result?: SyncResult;
-  removal?: { done: boolean; remaining: number };
+  removal?: { done: boolean; remaining: number; busy?: boolean };
   error?: string;
 };
 
@@ -248,6 +252,12 @@ export default function BundleEditor() {
   const [job, setJob] = useState<null | "sync" | "remove">(null);
   const [jobTotal, setJobTotal] = useState(0);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  // While Shopify is still processing the product, wait and run the batch again.
+  const busyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const busyStreak = useRef(0);
+  useEffect(() => () => {
+    if (busyTimer.current) clearTimeout(busyTimer.current);
+  }, []);
 
   const runJob = useCallback(
     (intent: "sync" | "remove") => {
@@ -294,6 +304,23 @@ export default function BundleEditor() {
       revalidator.revalidate();
       return;
     }
+    const busy = (job === "sync" && d.result?.busy) || (job === "remove" && d.removal?.busy);
+    if (busy) {
+      busyStreak.current += 1;
+      busyTimer.current = setTimeout(() => {
+        if (busyStreak.current > BUSY_MAX_RETRIES) {
+          // Give up for now; running the job again continues from where it stopped.
+          busyStreak.current = 0;
+          setJob(null);
+          shopify.toast.show("Shopify is still processing the product. Try again in a few minutes.", {
+            isError: true,
+          });
+          revalidator.revalidate();
+        } else runJob(job);
+      }, BUSY_WAIT_MS);
+      return;
+    }
+    busyStreak.current = 0;
     if (job === "sync" && d.result) {
       if (d.result.done) {
         shopify.toast.show("Bundle combinations are up to date");
@@ -501,6 +528,7 @@ export default function BundleEditor() {
             {jobRunning && job === "sync" && (
               <s-paragraph>
                 Working… {progress} / {jobTotal}
+                {last?.result?.busy ? " · Shopify is still processing the last batch, waiting…" : ""}
               </s-paragraph>
             )}
             <s-stack direction="inline" gap="base">

@@ -91,6 +91,42 @@ function throwUserErrors(errors: any[] | undefined, context: string) {
   }
 }
 
+// Shopify processes bundle components asynchronously; until it finishes, product
+// mutations fail with "This product is currently being modified. Please try again later."
+const BUSY_PATTERN = /currently being modified/i;
+// Waits between attempts (ms). Kept short so one request stays inside a serverless timeout;
+// the admin UI waits and runs the batch again if the product is still busy.
+const BUSY_RETRY_DELAYS = [1000, 2000, 4000];
+
+export function isProductBusyError(error: unknown): boolean {
+  return BUSY_PATTERN.test((error as Error)?.message || "");
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Run a product mutation and return `data[field]`, throwing on userErrors.
+ * Retries a few times while Shopify reports the product as busy.
+ */
+async function mutate<T = any>(
+  admin: Admin,
+  query: string,
+  variables: Record<string, unknown>,
+  field: string,
+  context: string,
+): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const data: any = await gql(admin, query, variables);
+      throwUserErrors(data[field]?.userErrors, context);
+      return data[field] as T;
+    } catch (error) {
+      if (!isProductBusyError(error) || attempt >= BUSY_RETRY_DELAYS.length) throw error;
+      await sleep(BUSY_RETRY_DELAYS[attempt]);
+    }
+  }
+}
+
 export function toGid(type: "Product" | "ProductVariant", id: string | number): string {
   const value = String(id);
   return value.startsWith("gid://") ? value : `gid://shopify/${type}/${value}`;
@@ -578,7 +614,7 @@ async function ensureBundleOption(admin: Admin, def: BundleDefinition) {
       "bad_options",
     );
   }
-  const data = await gql(
+  await mutate(
     admin,
     `#graphql
     mutation RenameBundleOption($productId: ID!, $option: OptionUpdateInput!, $values: [OptionValueUpdateInput!]) {
@@ -591,12 +627,13 @@ async function ensureBundleOption(admin: Admin, def: BundleDefinition) {
       option: { id: defaultOption.id, name: BUNDLE_OPTION_NAME },
       values: defaultOption.optionValues.map((v) => ({ id: v.id, name: BASE_OPTION_VALUE })),
     },
+    "productOptionUpdate",
+    "Rename bundle option",
   );
-  throwUserErrors(data.productOptionUpdate.userErrors, "Rename bundle option");
 }
 
 async function deleteVariants(admin: Admin, productId: string, ids: string[]) {
-  const data = await gql(
+  await mutate(
     admin,
     `#graphql
     mutation DeleteComboVariants($productId: ID!, $ids: [ID!]!) {
@@ -605,12 +642,13 @@ async function deleteVariants(admin: Admin, productId: string, ids: string[]) {
       }
     }`,
     { productId, ids },
+    "productVariantsBulkDelete",
+    "Delete combinations",
   );
-  throwUserErrors(data.productVariantsBulkDelete.userErrors, "Delete combinations");
 }
 
 async function updateVariants(admin: Admin, productId: string, variants: any[]) {
-  const data = await gql(
+  await mutate(
     admin,
     `#graphql
     mutation UpdateComboVariants($productId: ID!, $variants: [ProductVariantsBulkInput!]!) {
@@ -619,8 +657,9 @@ async function updateVariants(admin: Admin, productId: string, variants: any[]) 
       }
     }`,
     { productId, variants },
+    "productVariantsBulkUpdate",
+    "Update combinations",
   );
-  throwUserErrors(data.productVariantsBulkUpdate.userErrors, "Update combinations");
 }
 
 async function createCombos(
@@ -632,7 +671,7 @@ async function createCombos(
   const price = def.price!;
 
   // 1. Variants with their combo value.
-  const created = await gql(
+  const created = await mutate(
     admin,
     `#graphql
     mutation CreateComboVariants($productId: ID!, $variants: [ProductVariantsBulkInput!]!) {
@@ -649,17 +688,19 @@ async function createCombos(
         optionValues: [{ optionName: BUNDLE_OPTION_NAME, name: value }],
       })),
     },
+    "productVariantsBulkCreate",
+    "Create combinations",
   );
-  throwUserErrors(created.productVariantsBulkCreate.userErrors, "Create combinations");
   const idByValue = new Map<string, string>(
-    created.productVariantsBulkCreate.productVariants.map((v: any) => [
+    created.productVariants.map((v: any) => [
       v.selectedOptions?.[0]?.value,
       v.id,
     ]),
   );
 
   // 2. Components. FIXED keeps our price instead of the components' sum.
-  const related = await gql(
+  // A failure here leaves variants without components; the next sync deletes and rebuilds them.
+  await mutate(
     admin,
     `#graphql
     mutation AttachComboComponents($input: [ProductVariantRelationshipUpdateInput!]!) {
@@ -678,9 +719,9 @@ async function createCombos(
           priceInput: { calculation: "FIXED", price },
         })),
     },
+    "productVariantRelationshipBulkUpdate",
+    "Attach components",
   );
-  // A failure here leaves variants without components; the next sync deletes and rebuilds them.
-  throwUserErrors(related.productVariantRelationshipBulkUpdate.userErrors, "Attach components");
 
   // 3. Re-apply the fixed price (in our test Shopify kept the components' sum) and make the
   //    variants sellable only as bundles.
@@ -697,6 +738,8 @@ export interface SyncResult {
   repriced: number;
   created: number;
   remaining: { toCreate: number; toDelete: number; toReprice: number };
+  // Shopify was still processing the product; nothing failed, run the batch again later.
+  busy?: boolean;
 }
 
 /**
@@ -721,26 +764,33 @@ export async function syncBundleBatch(admin: Admin, productId: string): Promise<
     },
   };
 
-  if (plan.toDelete.length) {
-    const batch = plan.toDelete.slice(0, DELETE_BATCH);
-    await deleteVariants(admin, def.productId, batch);
-    result.deleted = batch.length;
-    result.remaining.toDelete -= batch.length;
-  } else if (plan.toReprice.length) {
-    const batch = plan.toReprice.slice(0, UPDATE_BATCH);
-    await updateVariants(
-      admin,
-      def.productId,
-      batch.map((id) => ({ id, price: def.price })),
-    );
-    result.repriced = batch.length;
-    result.remaining.toReprice -= batch.length;
-  } else if (plan.toCreate.length) {
-    await ensureBundleOption(admin, def);
-    const batch = plan.toCreate.slice(0, CREATE_BATCH);
-    await createCombos(admin, def, batch, plan.combos);
-    result.created = batch.length;
-    result.remaining.toCreate -= batch.length;
+  try {
+    if (plan.toDelete.length) {
+      const batch = plan.toDelete.slice(0, DELETE_BATCH);
+      await deleteVariants(admin, def.productId, batch);
+      result.deleted = batch.length;
+      result.remaining.toDelete -= batch.length;
+    } else if (plan.toReprice.length) {
+      const batch = plan.toReprice.slice(0, UPDATE_BATCH);
+      await updateVariants(
+        admin,
+        def.productId,
+        batch.map((id) => ({ id, price: def.price })),
+      );
+      result.repriced = batch.length;
+      result.remaining.toReprice -= batch.length;
+    } else if (plan.toCreate.length) {
+      await ensureBundleOption(admin, def);
+      const batch = plan.toCreate.slice(0, CREATE_BATCH);
+      await createCombos(admin, def, batch, plan.combos);
+      result.created = batch.length;
+      result.remaining.toCreate -= batch.length;
+    }
+  } catch (error) {
+    // Still busy after the retries: report it so the caller waits and runs the next batch.
+    // A half-built batch (variants without components) is cleaned up by the next run.
+    if (!isProductBusyError(error)) throw error;
+    return { ...result, busy: true };
   }
 
   const r = result.remaining;
@@ -1012,13 +1062,18 @@ export async function saveBundle(admin: Admin, input: SaveBundleInput) {
 export async function removeBundleBatch(
   admin: Admin,
   productId: string,
-): Promise<{ done: boolean; deleted: number; remaining: number }> {
+): Promise<{ done: boolean; deleted: number; remaining: number; busy?: boolean }> {
   const id = toGid("Product", productId);
   const variants = await readBundleVariants(admin, id);
   const combos = variants.filter((v) => v.value.startsWith(COMBO_VALUE_PREFIX)).map((v) => v.id);
   if (combos.length) {
     const batch = combos.slice(0, DELETE_BATCH);
-    await deleteVariants(admin, id, batch);
+    try {
+      await deleteVariants(admin, id, batch);
+    } catch (error) {
+      if (!isProductBusyError(error)) throw error;
+      return { done: false, deleted: 0, remaining: combos.length, busy: true };
+    }
     return { done: false, deleted: batch.length, remaining: combos.length - batch.length };
   }
 
