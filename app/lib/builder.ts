@@ -115,6 +115,7 @@ export interface BuilderStyle {
   priceSize: number; // px
   columnsDesktop: number;
   columnsMobile: number;
+  productTitleFont: "body" | "heading"; // theme font used for product names
   imageRatio: "square" | "portrait" | "landscape";
   imageFit: "cover" | "contain";
   maxWidth: number; // px
@@ -232,6 +233,7 @@ export const defaultStyle = (): BuilderStyle => ({
   priceSize: 13,
   columnsDesktop: 4,
   columnsMobile: 2,
+  productTitleFont: "body",
   imageRatio: "square",
   imageFit: "contain",
   maxWidth: 1200,

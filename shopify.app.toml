@@ -10,10 +10,11 @@ application_url = "https://example.com"
 [access_scopes]
 # read_products ............. resource picker + tag count check in the admin
 # write_metaobjects(+defs) .. builder configuration (app-owned metaobject)
+# write_products ............ fixed-price bundles: generate combo variants + attach components
 # read_orders ............... gift box analytics (orders of the last 60 days;
 #                             request read_all_orders for older history)
 # The storefront block uses the tokenless Storefront API, so no unauthenticated scopes.
-scopes = "read_products,write_metaobjects,write_metaobject_definitions,read_orders"
+scopes = "read_products,write_products,write_metaobjects,write_metaobject_definitions,read_orders"
 
 [webhooks]
 api_version = "2026-10"
