@@ -49,6 +49,8 @@ export interface BundleSlotConfig {
   quantity?: number;
   // Optional whitelist of variant gids allowed for this slot. Empty = any variant.
   allowedVariantIds?: string[];
+  // false = only the slot product itself (its siblings are not offered). Default true.
+  includeSiblings?: boolean;
 }
 
 export interface BundleConfig {
@@ -185,7 +187,8 @@ interface SlotProduct {
 
 interface Slot {
   product: SlotProduct;
-  siblings: SlotProduct[];
+  siblings: SlotProduct[]; // every sibling, offered or not (see includeSiblings)
+  includeSiblings: boolean;
   quantity: number;
   allowedVariantIds: string[];
 }
@@ -372,6 +375,7 @@ export async function getBundleDefinition(
         .filter((sid) => sid !== slotId)
         .map((sid) => products.get(sid))
         .filter(Boolean) as SlotProduct[],
+      includeSiblings: slotConfig.includeSiblings !== false,
       quantity: Math.max(1, Math.floor(Number(slotConfig.quantity) || 1)),
       allowedVariantIds: slotConfig.allowedVariantIds || [],
     };
@@ -434,10 +438,15 @@ interface Plan {
   toReprice: string[]; // variant gids
 }
 
-/** Variants the customer can choose in a slot (product + siblings, active only). */
+/** Products offered in a slot: the slot product, plus its siblings when included. */
+function slotProducts(slot: Slot): SlotProduct[] {
+  return slot.includeSiblings ? [slot.product, ...slot.siblings] : [slot.product];
+}
+
+/** Variants the customer can choose in a slot (offered products, active only). */
 function slotChoices(slot: Slot): string[] {
   const allowed = new Set(slot.allowedVariantIds);
-  return [slot.product, ...slot.siblings]
+  return slotProducts(slot)
     .filter((p) => p.status === "ACTIVE")
     .flatMap((p) => p.variants)
     .filter((v) => !allowed.size || allowed.has(v.id))
@@ -456,7 +465,7 @@ function analyze(def: BundleDefinition): { analysis: BundleAnalysis; plan: Plan 
   const slotSummaries: SlotSummary[] = def.slots.map((slot) => {
     const choices = slotChoices(slot);
     if (!choices.length) errors.push(`"${slot.product.title}" has no active product to choose from.`);
-    for (const p of [slot.product, ...slot.siblings]) {
+    for (const p of slotProducts(slot)) {
       if (p.hasMoreVariants) {
         errors.push(`"${p.title}" has more than ${SLOT_VARIANTS_PAGE} variants (not supported).`);
       }
@@ -468,7 +477,7 @@ function analyze(def: BundleDefinition): { analysis: BundleAnalysis; plan: Plan 
     return {
       title: slot.product.title,
       quantity: slot.quantity,
-      products: [slot.product, ...slot.siblings].map((p) => ({
+      products: slotProducts(slot).map((p) => ({
         title: p.title,
         status: p.status,
         variants: p.variants.length,
@@ -480,7 +489,7 @@ function analyze(def: BundleDefinition): { analysis: BundleAnalysis; plan: Plan 
 
   const comboCount = slotSummaries.reduce((total, s) => total * Math.max(s.choices, 0), 1);
   const distinctProducts = new Set(
-    def.slots.flatMap((s) => [s.product, ...s.siblings]).filter((p) => p.status === "ACTIVE").map((p) => p.id),
+    def.slots.flatMap((s) => slotProducts(s)).filter((p) => p.status === "ACTIVE").map((p) => p.id),
   ).size;
   const nonBundleOptions = def.options.filter(
     (o) => o.name !== BUNDLE_OPTION_NAME && o.name !== "Title",
@@ -950,6 +959,7 @@ export interface EditorSlot {
   image: string | null;
   quantity: number;
   allowedVariantIds: string[];
+  includeSiblings: boolean;
   variants: { id: string; title: string }[];
   siblings: { id: string; title: string }[];
 }
@@ -984,6 +994,7 @@ export async function getBundleOverview(
       image: slot.product.image,
       quantity: slot.quantity,
       allowedVariantIds: slot.allowedVariantIds,
+      includeSiblings: slot.includeSiblings,
       variants: slot.product.variants.map((v) => ({ id: v.id, title: v.title })),
       siblings: slot.siblings.map((s) => ({ id: s.id, title: s.title })),
     })),
@@ -996,7 +1007,12 @@ export interface SaveBundleInput {
   price: string;
   status: "active" | "draft";
   siblingsMetafield?: string;
-  slots: { productId: string; quantity: number; allowedVariantIds?: string[] }[];
+  slots: {
+    productId: string;
+    quantity: number;
+    allowedVariantIds?: string[];
+    includeSiblings?: boolean;
+  }[];
 }
 
 export function validateBundleInput(input: SaveBundleInput): string[] {
@@ -1023,6 +1039,7 @@ export async function saveBundle(admin: Admin, input: SaveBundleInput) {
     slots: input.slots.map((s) => ({
       quantity: Math.max(1, Math.floor(Number(s.quantity) || 1)),
       allowedVariantIds: s.allowedVariantIds || [],
+      includeSiblings: s.includeSiblings !== false,
     })),
   };
   const data = await gql(

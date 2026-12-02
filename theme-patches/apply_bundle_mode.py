@@ -338,6 +338,28 @@ def _cart():
 """
     edit("assets/theme.css.liquid", css)
 
+# ---------------------------------------------------------- slot siblings ----
+def _slot_siblings():
+    """Bundle slots with includeSiblings == false only show the slot product (no sibling swatches)."""
+    def fn(s):
+        assert "item_siblings_key" not in s
+        pat = re.compile(r"^( *)assign qty = bundle_config\.slots\[forloop\.index0\]\.quantity \| default: 1 \| at_least: 1\n( *)endif\n", re.M)
+        found = pat.findall(s)
+        assert len(found) == 3, len(found)
+
+        def add(m):
+            i, e = m.group(1), m.group(2)
+            return (m.group(0)
+                    + f"{e}# Siblings are offered unless the bundle slot turns them off (includeSiblings: false).\n"
+                    + f"{e}assign item_siblings_key = siblings_key\n"
+                    + f"{e}if bundle_mode and bundle_config.slots[forloop.index0].includeSiblings == false\n"
+                    + f"{i}assign item_siblings_key = blank\n"
+                    + f"{e}endif\n")
+        s = pat.sub(add, s)
+        assert s.count("siblings_key: siblings_key,") == 3
+        return s.replace("siblings_key: siblings_key,", "siblings_key: item_siblings_key,")
+    edit("sections/fixed-bundle.liquid", fn)
+
 # ---------------------------------------------------------------- cards ----
 def _cards():
     """Bundles are bought from their own page: no quick add / quick view on product cards
@@ -379,6 +401,7 @@ def _template(source="templates/page.build-your-box-2.json", section_key="fixed_
 
 if __name__ == "__main__":
     _section()
+    _slot_siblings()
     _js()
     _cart()
     _cards()

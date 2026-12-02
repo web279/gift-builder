@@ -12,7 +12,7 @@ import { useFetcher, useLoaderData, useNavigate, useRevalidator } from "react-ro
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
-import { NumberField, SelectField, TextField } from "../components/fields";
+import { Checkbox, NumberField, SelectField, TextField } from "../components/fields";
 import {
   BundleError,
   getBundleOverview,
@@ -101,6 +101,7 @@ interface FormSlot {
   image: string | null;
   quantity: number;
   allowedVariantIds: string[];
+  includeSiblings: boolean;
   siblings: { id: string; title: string }[] | null; // null = not saved yet
 }
 
@@ -139,6 +140,7 @@ function toForm(editor: BundleEditorData | null): FormState {
       image: s.image,
       quantity: s.quantity,
       allowedVariantIds: s.allowedVariantIds,
+      includeSiblings: s.includeSiblings,
       siblings: s.siblings,
     })),
   };
@@ -211,6 +213,7 @@ export default function BundleEditor() {
         image: p.images?.[0]?.originalSrc || p.images?.[0]?.url || null,
         quantity: 1,
         allowedVariantIds: [],
+        includeSiblings: true,
         siblings: null,
       }));
     update({ slots: [...form.slots, ...added] });
@@ -227,6 +230,7 @@ export default function BundleEditor() {
         productId: s.productId,
         quantity: s.quantity,
         allowedVariantIds: s.allowedVariantIds,
+        includeSiblings: s.includeSiblings,
       })),
     };
     saveFetcher.submit({ intent: "save", bundle } as any, {
@@ -427,8 +431,8 @@ export default function BundleEditor() {
       <s-section heading="Products in the bundle">
         <s-stack direction="block" gap="base">
           <s-paragraph>
-            One product per slot. In each slot the customer picks this product or one of its
-            siblings, and its size.
+            One product per slot. In each slot the customer picks this product (or one of its
+            siblings, when &ldquo;Include siblings&rdquo; is on) and its size.
           </s-paragraph>
           {form.slots.map((slot, index) => (
             <s-box key={slot.productId} padding="base" border="base" borderRadius="base">
@@ -446,6 +450,18 @@ export default function BundleEditor() {
                           ? `Siblings: ${slot.siblings.map((s) => s.title).join(", ")}`
                           : "No siblings"}
                     </s-text>
+                    {slot.siblings !== null && slot.siblings.length > 0 && (
+                      <Checkbox
+                        label="Include siblings"
+                        details={
+                          slot.includeSiblings
+                            ? "The customer can pick this product or any of its siblings."
+                            : "Only this product is offered (fewer combinations)."
+                        }
+                        checked={slot.includeSiblings}
+                        onChange={(includeSiblings) => updateSlot(index, { includeSiblings })}
+                      />
+                    )}
                   </s-stack>
                 </s-stack>
                 <s-stack direction="inline" gap="small-200" alignItems="center">
