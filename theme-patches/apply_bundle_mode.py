@@ -360,6 +360,62 @@ def _slot_siblings():
         return s.replace("siblings_key: siblings_key,", "siblings_key: item_siblings_key,")
     edit("sections/fixed-bundle.liquid", fn)
 
+# ------------------------------------------------------- bundle compare-at ----
+def _bundle_compare_at():
+    """Bundle price display: no sum of the products and no saved amount. When the bundle has a
+    compare-at price (gift_bundle.config.compareAtPrice), only a "Save N%" badge is shown."""
+    def rep(s, old, new):
+        assert s.count(old) == 1, old[:80]
+        return s.replace(old, new)
+
+    def fn(s):
+        assert "bundle_pct" not in s
+        # 1. Percentage from the bundle compare-at price (computed once, with the bundle config).
+        s = rep(s, '''    if bundle_config.price != blank
+      assign bundle_price = bundle_config.price | times: 100 | round
+    else
+      assign bundle_price = product.price
+    endif
+''', '''    if bundle_config.price != blank
+      assign bundle_price = bundle_config.price | times: 100 | round
+    else
+      assign bundle_price = product.price
+    endif
+    # Sale badge: percentage off the bundle compare-at price (no compare-at = no badge).
+    assign bundle_pct = 0
+    if bundle_config.compareAtPrice != blank
+      assign bundle_compare = bundle_config.compareAtPrice | times: 100 | round
+      if bundle_compare > bundle_price
+        assign bundle_pct = bundle_compare | minus: bundle_price | times: 100.0 | divided_by: bundle_compare | round
+      endif
+    endif
+''')
+        # 2. In each layout: "saving" only drives the badge, and the badge shows the percentage.
+        old = "assign saving = subtotal | minus: bundle_price | at_least: 0"
+        assert s.count(old) == 3
+        s = s.replace(old, "assign saving = bundle_pct\n          assign pct = bundle_pct")
+        old = "{%- if section.settings.unit == 'percentage' and bundle_mode == false -%}"
+        assert s.count(old) == 3
+        s = s.replace(old, "{%- if bundle_mode or section.settings.unit == 'percentage' -%}")
+        # 3. Never show the crossed-out sum of the products for a bundle.
+        s = rep(s, '''  .fixed-bundle-{{ section.id }} .fb-was {
+    color: rgba(var(--colors-price-sale), 0.5);
+    font-size: {{ text_size | times: 0.875 }}rem;
+    text-decoration: line-through;
+  }
+''', '''  .fixed-bundle-{{ section.id }} .fb-was {
+    color: rgba(var(--colors-price-sale), 0.5);
+    font-size: {{ text_size | times: 0.875 }}rem;
+    text-decoration: line-through;
+  }
+  {%- if bundle_mode %}
+  /* Bundles show their fixed price only (plus the % badge when on sale), not the products' sum. */
+  .fixed-bundle-{{ section.id }} .fb-was { display: none !important; }
+  {%- endif %}
+''')
+        return s
+    edit("sections/fixed-bundle.liquid", fn)
+
 # ---------------------------------------------------------------- cards ----
 def _cards():
     """Bundles are bought from their own page: no quick add / quick view on product cards
@@ -402,6 +458,7 @@ def _template(source="templates/page.build-your-box-2.json", section_key="fixed_
 if __name__ == "__main__":
     _section()
     _slot_siblings()
+    _bundle_compare_at()
     _js()
     _cart()
     _cards()

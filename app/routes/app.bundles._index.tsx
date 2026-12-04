@@ -53,7 +53,10 @@ export default function BundlesIndex() {
                       <s-link href={`/app/bundles/${b.numericId}`}>{b.title}</s-link>
                     </s-stack>
                   </s-table-cell>
-                  <s-table-cell>{b.price ? `$${b.price}` : "—"}</s-table-cell>
+                  <s-table-cell>
+                    {b.price ? `$${b.price}` : "—"}
+                    {b.price && b.compareAtPrice ? ` (was $${b.compareAtPrice})` : ""}
+                  </s-table-cell>
                   <s-table-cell>{b.slots}</s-table-cell>
                   <s-table-cell>{b.combinations}</s-table-cell>
                   <s-table-cell>

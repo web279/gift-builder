@@ -56,6 +56,8 @@ export interface BundleSlotConfig {
 export interface BundleConfig {
   status?: "active" | "draft";
   price?: string; // fixed bundle price, e.g. "336.00"
+  // Optional compare-at price for every combination (shown as a sale), e.g. "336.00".
+  compareAtPrice?: string;
   siblingsMetafield?: string; // "namespace.key" of the sibling products list
   slots?: BundleSlotConfig[];
 }
@@ -196,6 +198,7 @@ interface Slot {
 interface ExistingVariant {
   id: string;
   price: string;
+  compareAtPrice: string | null;
   value: string; // value of the bundle option
   requiresComponents: boolean;
   availableForSale: boolean;
@@ -208,6 +211,7 @@ export interface BundleDefinition {
   image: string | null;
   config: BundleConfig;
   price: string | null;
+  compareAtPrice: string | null; // null = no compare-at price
   options: { id: string; name: string; optionValues: { id: string; name: string }[] }[];
   slots: Slot[];
   variants: ExistingVariant[];
@@ -271,6 +275,7 @@ async function readBundleVariants(admin: Admin, productId: string): Promise<Exis
             nodes {
               id
               price
+              compareAtPrice
               requiresComponents
               availableForSale
               selectedOptions { name value }
@@ -287,6 +292,7 @@ async function readBundleVariants(admin: Admin, productId: string): Promise<Exis
       variants.push({
         id: v.id,
         price: v.price,
+        compareAtPrice: v.compareAtPrice ?? null,
         value: v.selectedOptions?.[0]?.value || "",
         requiresComponents: Boolean(v.requiresComponents),
         availableForSale: Boolean(v.availableForSale),
@@ -388,6 +394,7 @@ export async function getBundleDefinition(
     image: product.featuredMedia?.preview?.image?.url || null,
     config,
     price: config.price || null,
+    compareAtPrice: Number(config.compareAtPrice) > 0 ? Number(config.compareAtPrice).toFixed(2) : null,
     options: product.options || [],
     slots: slots.filter((s) => s.product),
     variants: await readBundleVariants(admin, product.id),
@@ -418,6 +425,7 @@ export interface BundleAnalysis {
   title: string;
   status: string;
   price: string | null;
+  compareAtPrice: string | null;
   slots: SlotSummary[];
   comboCount: number;
   limits: LimitCheck[];
@@ -544,6 +552,7 @@ function analyze(def: BundleDefinition): { analysis: BundleAnalysis; plan: Plan 
     title: def.title,
     status: def.status,
     price: def.price,
+    compareAtPrice: def.compareAtPrice,
     slots: slotSummaries,
     comboCount,
     limits,
@@ -589,12 +598,14 @@ function analyze(def: BundleDefinition): { analysis: BundleAnalysis; plan: Plan 
     const v = existingByValue.get(value);
     return !v || deleting.has(v.id);
   });
-  const toReprice = existing
-    .filter((v) => !deleting.has(v.id) && Number(v.price) !== Number(def.price))
-    .map((v) => v.id);
-  // The non-purchasable base variant gets the bundle price too, so collection cards and
-  // price ranges show the fixed price instead of "From $0.00".
-  if (base && Number(base.price) !== Number(def.price)) toReprice.push(base.id);
+  // Re-price when the price or the compare-at price differs from the bundle config.
+  const outdated = (v: ExistingVariant) =>
+    Number(v.price) !== Number(def.price) ||
+    Number(v.compareAtPrice || 0) !== Number(def.compareAtPrice || 0);
+  const toReprice = existing.filter((v) => !deleting.has(v.id) && outdated(v)).map((v) => v.id);
+  // The non-purchasable base variant gets the bundle prices too, so collection cards and
+  // price ranges show the fixed price (and the sale) instead of "From $0.00".
+  if (base && outdated(base)) toReprice.push(base.id);
 
   analysis.plan = {
     toCreate: toCreate.length,
@@ -681,6 +692,7 @@ async function createCombos(
   combos: Map<string, Component[]>,
 ) {
   const price = def.price!;
+  const compareAtPrice = def.compareAtPrice; // null clears it
 
   // 1. Variants with their combo value.
   const created = await mutate(
@@ -696,6 +708,7 @@ async function createCombos(
       productId: def.productId,
       variants: values.map((value) => ({
         price,
+        compareAtPrice,
         inventoryPolicy: "DENY",
         optionValues: [{ optionName: BUNDLE_OPTION_NAME, name: value }],
       })),
@@ -740,7 +753,7 @@ async function createCombos(
   await updateVariants(
     admin,
     def.productId,
-    [...idByValue.values()].map((id) => ({ id, price, requiresComponents: true })),
+    [...idByValue.values()].map((id) => ({ id, price, compareAtPrice, requiresComponents: true })),
   );
 }
 
@@ -787,7 +800,7 @@ export async function syncBundleBatch(admin: Admin, productId: string): Promise<
       await updateVariants(
         admin,
         def.productId,
-        batch.map((id) => ({ id, price: def.price })),
+        batch.map((id) => ({ id, price: def.price, compareAtPrice: def.compareAtPrice })),
       );
       result.repriced = batch.length;
       result.remaining.toReprice -= batch.length;
@@ -865,6 +878,7 @@ export interface BundleListItem {
   productStatus: string;
   status: "active" | "draft";
   price: string | null;
+  compareAtPrice: string | null;
   slots: number;
   combinations: number; // existing "Set #" variants
 }
@@ -945,6 +959,7 @@ export async function listBundles(admin: Admin): Promise<BundleListItem[]> {
         productStatus: p.status,
         status: config.status === "draft" ? "draft" : "active",
         price: config.price || null,
+        compareAtPrice: Number(config.compareAtPrice) > 0 ? config.compareAtPrice! : null,
         slots: slots.length,
         combinations: Math.max((p.variantsCount?.count || 1) - 1, 0),
       });
@@ -970,6 +985,7 @@ export interface BundleEditorData {
   title: string;
   image: string | null;
   price: string;
+  compareAtPrice: string;
   status: "active" | "draft";
   siblingsMetafield: string;
   slots: EditorSlot[];
@@ -986,6 +1002,7 @@ export async function getBundleOverview(
     title: def.title,
     image: def.image,
     price: def.config.price || "",
+    compareAtPrice: def.compareAtPrice || "",
     status: def.config.status === "draft" ? "draft" : "active",
     siblingsMetafield: def.config.siblingsMetafield || DEFAULT_SIBLINGS_METAFIELD,
     slots: def.slots.map((slot) => ({
@@ -1005,6 +1022,7 @@ export async function getBundleOverview(
 export interface SaveBundleInput {
   productId: string;
   price: string;
+  compareAtPrice?: string;
   status: "active" | "draft";
   siblingsMetafield?: string;
   slots: {
@@ -1019,6 +1037,11 @@ export function validateBundleInput(input: SaveBundleInput): string[] {
   const errors: string[] = [];
   if (!input.productId) errors.push("Choose the bundle product.");
   if (!(Number(input.price) > 0)) errors.push("Enter the fixed bundle price.");
+  if (input.compareAtPrice && Number(input.compareAtPrice) > 0) {
+    if (Number(input.compareAtPrice) <= Number(input.price)) {
+      errors.push("The compare-at price must be higher than the bundle price.");
+    }
+  }
   if (!input.slots.length) errors.push("Add at least one product to the bundle.");
   if (input.slots.length > SHOPIFY_LIMITS.componentsPerVariant) {
     errors.push(`A bundle can have up to ${SHOPIFY_LIMITS.componentsPerVariant} products.`);
@@ -1035,6 +1058,9 @@ export async function saveBundle(admin: Admin, input: SaveBundleInput) {
   const config: BundleConfig = {
     status: input.status === "draft" ? "draft" : "active",
     price: Number(input.price).toFixed(2),
+    ...(Number(input.compareAtPrice) > 0
+      ? { compareAtPrice: Number(input.compareAtPrice).toFixed(2) }
+      : {}),
     siblingsMetafield: input.siblingsMetafield || DEFAULT_SIBLINGS_METAFIELD,
     slots: input.slots.map((s) => ({
       quantity: Math.max(1, Math.floor(Number(s.quantity) || 1)),

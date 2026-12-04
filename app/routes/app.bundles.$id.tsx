@@ -110,6 +110,7 @@ interface FormState {
   title: string;
   image: string | null;
   price: string;
+  compareAtPrice: string;
   status: "active" | "draft";
   siblingsMetafield: string;
   slots: FormSlot[];
@@ -122,6 +123,7 @@ function toForm(editor: BundleEditorData | null): FormState {
       title: "",
       image: null,
       price: "",
+      compareAtPrice: "",
       status: "active",
       siblingsMetafield: "custom.sibling_products",
       slots: [],
@@ -132,6 +134,7 @@ function toForm(editor: BundleEditorData | null): FormState {
     title: editor.title,
     image: editor.image,
     price: editor.price,
+    compareAtPrice: editor.compareAtPrice,
     status: editor.status,
     siblingsMetafield: editor.siblingsMetafield,
     slots: editor.slots.map((s) => ({
@@ -224,6 +227,7 @@ export default function BundleEditor() {
     const bundle: SaveBundleInput = {
       productId: form.productId,
       price: form.price,
+      compareAtPrice: form.compareAtPrice,
       status: form.status,
       siblingsMetafield: form.siblingsMetafield,
       slots: form.slots.map((s) => ({
@@ -400,13 +404,20 @@ export default function BundleEditor() {
               <s-button onClick={pickBundleProduct}>Choose bundle product</s-button>
             </s-stack>
           )}
-          <s-grid gridTemplateColumns="1fr 1fr" gap="base">
+          <s-grid gridTemplateColumns="1fr 1fr 1fr" gap="base">
             <TextField
               label="Fixed price"
               value={form.price}
               placeholder="336.00"
               details="Customers pay this price whatever they choose."
               onChange={(price) => update({ price })}
+            />
+            <TextField
+              label="Compare-at price"
+              value={form.compareAtPrice}
+              placeholder="Optional"
+              details="Shown crossed out (sale). Leave empty for no sale."
+              onChange={(compareAtPrice) => update({ compareAtPrice })}
             />
             <SelectField
               label="Status"
@@ -531,6 +542,15 @@ export default function BundleEditor() {
               </s-banner>
             )}
             {dirty && <s-paragraph>Save your changes before generating the combinations.</s-paragraph>}
+            {!dirty && !jobRunning && analysis.plan.toReprice > 0 && (
+              <s-banner tone="warning" heading="Prices are out of date">
+                <s-paragraph>
+                  {analysis.plan.toReprice} variant{analysis.plan.toReprice === 1 ? "" : "s"} still
+                  {analysis.plan.toReprice === 1 ? " has" : " have"} the old price or compare-at
+                  price. Generate the combinations to apply the new prices.
+                </s-paragraph>
+              </s-banner>
+            )}
             <s-paragraph>
               <s-text type="strong">{analysis.comboCount}</s-text> possible combinations ·{" "}
               {analysis.plan.existing} up to date · {analysis.plan.toCreate} to create ·{" "}
